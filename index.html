@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1e1b4b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ディズニー リアルタイム混雑＆最適ルートプランナー</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-active-tab="timeline" data-park="tdl">
+  <!-- Opening Magic Splash -->
+  <div id="magicSplash" class="magic-splash" aria-hidden="true">
+    <div class="splash-stars"></div>
+    <div class="splash-content">
+      <svg class="splash-castle-svg" viewBox="0 0 220 170" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="splashGold" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fff3b0"/>
+            <stop offset="55%" stop-color="#f5c451"/>
+            <stop offset="100%" stop-color="#d97706"/>
+          </linearGradient>
+        </defs>
+        <!-- Wishing Star Arc -->
+        <path class="splash-arc" d="M24 128 C 62 34, 158 26, 198 92" stroke="url(#splashGold)" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="6 4"/>
+        <circle class="splash-star-head" cx="198" cy="92" r="4.5" fill="#fff7cc"/>
+        <!-- Castle Silhouette -->
+        <g fill="url(#splashGold)">
+          <rect x="64" y="114" width="92" height="38" rx="4"/>
+          <rect x="70" y="78" width="18" height="40" rx="2"/>
+          <polygon points="67,79 79,50 91,79"/>
+          <rect x="132" y="78" width="18" height="40" rx="2"/>
+          <polygon points="129,79 141,50 153,79"/>
+          <rect x="94" y="62" width="32" height="56" rx="3"/>
+          <polygon points="90,64 110,22 130,64"/>
+          <circle cx="110" cy="18" r="3"/>
+        </g>
+        <path d="M100 152 V132 A10 10 0 0 1 120 132 V152 Z" fill="#17153b"/>
+      </svg>
+      <div class="splash-eyebrow">TOKYO DISNEY RESORT</div>
+      <div class="splash-title">Dream Route Planner</div>
+      <div class="splash-sub">混雑と魔法をよむ、あなただけのパーク案内</div>
+    </div>
+  </div>
+
+  <header class="app-header">
+    <div class="header-stars" aria-hidden="true"></div>
+    <svg id="heroScenicSvg" class="hero-scenic-svg" viewBox="0 0 1200 180" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="scenicGold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fde68a" stop-opacity="0.45"/>
+          <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.08"/>
+        </linearGradient>
+      </defs>
+      <!-- TDL Fairytale Castle & Fireworks Scenic -->
+      <g class="scenic-tdl">
+        <path d="M740 160 C 830 35, 1020 30, 1130 125" stroke="#fde68a" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="6 6" fill="none"/>
+        <circle cx="845" cy="52" r="2.5" fill="#fde68a" opacity="0.7"/>
+        <circle cx="965" cy="36" r="3" fill="#f9a8d4" opacity="0.65"/>
+        <circle cx="1095" cy="70" r="2.2" fill="#93c5fd" opacity="0.7"/>
+        <g fill="url(#scenicGold)">
+          <rect x="910" y="122" width="120" height="58" rx="4"/>
+          <rect x="918" y="88" width="22" height="40" rx="2"/>
+          <polygon points="914,89 929,56 944,89"/>
+          <rect x="1000" y="88" width="22" height="40" rx="2"/>
+          <polygon points="996,89 1011,56 1026,89"/>
+          <rect x="948" y="68" width="44" height="62" rx="3"/>
+          <polygon points="942,70 970,22 998,70"/>
+        </g>
+      </g>
+      <!-- TDS Harbor & Volcano Scenic -->
+      <g class="scenic-tds">
+        <path d="M840 175 L 925 66 Q 945 44 965 66 L 1065 175 Z" fill="url(#scenicGold)"/>
+        <path d="M760 156 Q 860 142 960 156 T 1180 154" stroke="#7dd3fc" stroke-opacity="0.32" stroke-width="2.5" fill="none"/>
+        <path d="M800 168 Q 900 156 1000 168 T 1190 166" stroke="#fde68a" stroke-opacity="0.25" stroke-width="1.8" fill="none"/>
+        <circle cx="945" cy="36" r="14" fill="#fde68a" opacity="0.16"/>
+        <circle cx="1090" cy="58" r="2.8" fill="#7dd3fc" opacity="0.65"/>
+      </g>
+    </svg>
+    <div class="header-inner">
+      <div class="brand-area">
+        <div class="brand-icon" aria-hidden="true">🏰</div>
+        <div>
+          <span id="heroTagline" class="hero-tagline">✨ 魔法の王国へようこそ</span>
+          <h1 class="brand-title">ディズニー混雑＆最適ルートプランナー</h1>
+          <p class="brand-subtitle">アトラクション・食事・パレードをリアルタイム混雑から自動最適化</p>
+        </div>
+      </div>
+
+      <div class="park-switcher" role="group" aria-label="パーク選択">
+        <button id="btnParkTdl" class="park-btn active" type="button">🏰 東京ディズニーランド</button>
+        <button id="btnParkTds" class="park-btn" type="button">🌋 東京ディズニーシー</button>
+      </div>
+
+      <div class="live-controls">
+        <div id="liveBadge" class="live-pill">
+          <span id="liveDot" class="live-dot"></span>
+          <span id="liveStatusText">リアルタイム接続準備中...</span>
+          <span id="liveCountdown" class="live-countdown">60s</span>
+        </div>
+
+        <label class="auto-toggle-label">
+          <input id="autoRefreshToggle" type="checkbox" checked />
+          自動更新
+        </label>
+
+        <button id="btnRefreshNow" class="hdr-btn" type="button">🔄 今すぐ更新</button>
+        <button id="btnSimulateSpike" class="hdr-btn accent" type="button" title="急な混雑・休止が発生した時の自動再ルートをテストします">⚡ 突発変動テスト</button>
+        <button id="btnInstallApp" class="hdr-btn install-btn" type="button">📲 アプリ導入</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="kpi-bar" aria-label="混雑とルート概要">
+    <div class="kpi-grid">
+      <div class="kpi-card crowd-card">
+        <div class="crowd-top">
+          <div class="crowd-title-group">
+            <span class="kpi-label">予想・現在の混雑率</span>
+            <span id="crowdValueLabel" class="crowd-pct">55%</span>
+            <span id="crowdLevelBadge" class="crowd-badge crowd-mod">やや混雑</span>
+          </div>
+          <button id="btnApplyLiveCrowd" class="mini-btn" type="button">📡 実況から自動推定</button>
+        </div>
+        <input id="crowdSlider" class="crowd-slider" type="range" min="10" max="100" step="1" value="55" />
+        <div id="crowdLevelDesc" class="crowd-desc">昼前後は60〜90分待ち。時間帯の分散とモバイルオーダーが鍵</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">攻略アトラクション</div>
+        <div id="kpiRides" class="kpi-val">0件</div>
+        <div class="kpi-sub">パレード・食事と両立</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">合計待ち見込み</div>
+        <div id="kpiWait" class="kpi-val">0分</div>
+        <div class="kpi-sub">最適時間帯の合計</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">パス短縮効果</div>
+        <div id="kpiSaved" class="kpi-val">0分</div>
+        <div class="kpi-sub">DPA / プライオリティパス</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">推定歩行距離</div>
+        <div id="kpiWalk" class="kpi-val">0.0km</div>
+        <div class="kpi-sub">エリア順路最適化済み</div>
+      </div>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <!-- Left Column: Controls -->
+    <aside class="panel" data-mobile-panel="settings">
+      <div class="panel-header">
+        <h2 class="panel-title">⚙️ まわり方・条件設定</h2>
+      </div>
+      <div class="panel-body">
+        <div class="setting-group">
+          <div class="setting-label">滞在時間</div>
+          <div class="time-row">
+            <div class="field-box">
+              <label for="startTimeSelect">入園時刻</label>
+              <select id="startTimeSelect"></select>
+            </div>
+            <div class="field-box">
+              <label for="endTimeSelect">退園時刻</label>
+              <select id="endTimeSelect"></select>
+            </div>
+          </div>
+          <div class="now-row">
+            <label class="check-left">
+              <input id="fromNowToggle" type="checkbox" />
+              <span>現在時刻から残りルートを再計算</span>
+            </label>
+            <button id="btnRecalcNow" class="mini-btn primary" type="button">今から</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">まわり方スタイル</div>
+          <div id="styleCards" class="style-grid">
+            <button class="style-btn active" type="button" data-style="balanced">
+              <span class="s-name">✨ バランス</span>
+              <span class="s-desc">人気機も効率も網羅</span>
+            </button>
+            <button class="style-btn" type="button" data-style="thrill">
+              <span class="s-name">🎢 絶叫・人気攻略</span>
+              <span class="s-desc">スリル＆話題作を優先</span>
+            </button>
+            <button class="style-btn" type="button" data-style="family">
+              <span class="s-name">🧸 ファミリー</span>
+              <span class="s-desc">穏やか・短時間中心</span>
+            </button>
+            <button class="style-btn" type="button" data-style="show_food">
+              <span class="s-name">🍿 ゆったり屋内派</span>
+              <span class="s-desc">屋内・雰囲気重視</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">パス活用</div>
+          <div class="toggle-list">
+            <label class="check-row">
+              <span class="check-left">
+                <input id="useDpaToggle" type="checkbox" checked />
+                <span>ディズニー・プレミアアクセス (DPA・有料)</span>
+              </span>
+            </label>
+            <label class="check-row">
+              <span class="check-left">
+                <input id="usePpToggle" type="checkbox" checked />
+                <span>40周年記念プライオリティパス (無料)</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">食事・カフェ（混雑ピーク自動回避）</div>
+          <div class="toggle-list">
+            <label class="check-row">
+              <span class="check-left">
+                <input id="includeLunchToggle" type="checkbox" checked />
+                <span>ランチを組み込む (11時台/13時台狙い)</span>
+              </span>
+            </label>
+            <div class="meal-pref-row">
+              <select id="lunchPrefSelect" aria-label="ランチのお店"></select>
+            </div>
+
+            <label class="check-row">
+              <span class="check-left">
+                <input id="includeDinnerToggle" type="checkbox" checked />
+                <span>ディナーを組み込む (17時台/19時以降狙い)</span>
+              </span>
+            </label>
+            <div class="meal-pref-row">
+              <select id="dinnerPrefSelect" aria-label="ディナーのお店"></select>
+            </div>
+
+            <label class="check-row">
+              <span class="check-left">
+                <input id="includeSnackToggle" type="checkbox" />
+                <span>午後のカフェ休憩を入れる</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">パレード・ショー（場所取り込み）</div>
+          <div id="paradesList" class="parade-list"></div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">
+            <span>絶対乗りたいアトラクション</span>
+          </div>
+          <div id="mustRideChips" class="chip-pool"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Column: Optimized Timeline -->
+    <section class="panel" data-mobile-panel="timeline">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">🗓️ おすすめ最適タイムライン</h2>
+          <div id="timelineSubtitle" class="kpi-sub">混雑予測と動線から自動編成</div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btnCopyPlan" class="mini-btn primary" type="button">📋 テキストコピー</button>
+          <button id="btnResetCompleted" class="mini-btn" type="button">完了リセット</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div id="diffBanner" class="diff-banner" style="display:none;">
+          <div class="diff-banner-title">🔄 リアルタイム更新に伴うルート調整</div>
+          <ul id="diffList"></ul>
+        </div>
+        <div id="timelineContainer" class="timeline-list"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Map, Forecast Chart, Live Board -->
+    <aside class="right-stack">
+      <section id="mapPanel" class="panel" data-mobile-panel="map">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">🛰️ 航空写真＆パーク動線マップ</h2>
+            <div class="kpi-sub">拡大縮小・ピンタップで現在地とルート確認</div>
+          </div>
+          <div class="map-hdr-actions">
+            <button id="btnMapFit" class="mini-btn" type="button" title="ルート全体を表示">🎯 全体</button>
+            <button id="btnMapExpand" class="mini-btn primary" type="button" title="マップを全画面拡大">⛶ 拡大</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="map-toolbar">
+            <div id="mapModeBar" class="map-mode-bar" role="group" aria-label="地図表示切り替え">
+              <button class="map-mode-btn active" type="button" data-map-mode="satellite">🛰️ 航空写真</button>
+              <button class="map-mode-btn" type="button" data-map-mode="gsi">🇯🇵 国土地理院</button>
+              <button class="map-mode-btn" type="button" data-map-mode="osm">🗺️ 詳細地図</button>
+              <button class="map-mode-btn" type="button" data-map-mode="svg">✨ ガイド図</button>
+            </div>
+            <label class="map-overlay-toggle">
+              <input id="mapOverlayToggle" type="checkbox" checked />
+              <span>道・施設名を重ね表示</span>
+            </label>
+          </div>
+
+          <div id="mapWrap" class="map-wrap">
+            <div id="aerialMapCanvas" class="aerial-map-canvas" aria-label="航空写真パークマップ"></div>
+            <svg id="parkMapSvg" class="map-svg" viewBox="0 0 100 100" role="img" aria-label="パーク動線ガイド図" style="display:none;"></svg>
+            <div id="mapTooltip" class="map-tooltip"></div>
+          </div>
+
+          <div id="mapStopChips" class="map-stop-chips" aria-label="スポットへジャンプ"></div>
+
+          <div id="mapLegend" class="map-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#2563eb;"></span>アトラクション</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#ea580c;"></span>食事・休憩</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#7c3aed;"></span>パレード・ショー</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" data-mobile-panel="map">
+        <div class="panel-header">
+          <h2 class="panel-title">📊 時間帯別の混雑予測</h2>
+          <span class="kpi-sub">紫帯＝パレード時間帯（穴場）</span>
+        </div>
+        <div class="panel-body">
+          <svg id="hourlyChartSvg" class="chart-svg" viewBox="0 0 360 140" role="img" aria-label="時間帯別混雑予測グラフ"></svg>
+        </div>
+      </section>
+
+      <section class="panel live-board-panel" data-mobile-panel="live">
+        <div class="panel-header">
+          <h2 class="panel-title">⏱️ リアルタイム待ち時間モニター</h2>
+          <span id="liveBoardMeta" class="kpi-sub">待機中</span>
+        </div>
+        <div class="panel-body">
+          <div id="liveBoardList" class="live-board-list"></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="app-footer">
+    ライブ待ち時間連携: Queue-Times.com / ThemeParks.wiki（未接続時はリアルタイム変動シミュレーションで動作）｜
+    表示される待ち時間・パレード時刻・DPA/PPの推奨は攻略計画の目安です。当日の最新案内は東京ディズニーリゾート・アプリをご確認ください。
+  </footer>
+
+  <div id="toastMessage" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Android PWA Bottom Navigation -->
+  <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="メインナビゲーション">
+    <button class="mbn-btn active" type="button" data-tab="timeline">
+      <span class="mbn-icon">🗓️</span>
+      <span class="mbn-label">ルート</span>
+    </button>
+    <button class="mbn-btn" type="button" data-tab="map">
+      <span class="mbn-icon">🗺️</span>
+      <span class="mbn-label">マップ</span>
+    </button>
+    <button class="mbn-btn" type="button" data-tab="live">
+      <span class="mbn-icon">⏱️</span>
+      <span class="mbn-label">待ち時間</span>
+    </button>
+    <button class="mbn-btn" type="button" data-tab="settings">
+      <span class="mbn-icon">⚙️</span>
+      <span class="mbn-label">条件設定</span>
+    </button>
+  </nav>
+
+  <!-- Android Install Guide Modal -->
+  <div id="installModal" class="install-modal" role="dialog" aria-modal="true" aria-labelledby="installModalTitle" style="display:none;">
+    <div id="installModalBackdrop" class="install-modal-backdrop"></div>
+    <div class="install-modal-card">
+      <div class="install-modal-header">
+        <h2 id="installModalTitle">📲 Androidスマホにアプリとして導入</h2>
+        <button id="btnCloseInstallModal" class="mini-btn" type="button">✕</button>
+      </div>
+      <div class="install-modal-body">
+        <p>このアプリは <strong>PWA（Progressive Web App）</strong> に対応しています。条件が揃うとChromeのメニューが「ホーム画面に追加」から<strong>「アプリをインストール」</strong>に変わります。</p>
+        <div id="pwaDiagBox" class="pwa-diag-box">PWA診断を実行中...</div>
+        <div class="install-step-box">
+          <strong>ショートカットしか出ない時のチェック</strong>
+          <ol>
+            <li><strong>通常のChrome</strong>で開いているか確認（LINE・X等のアプリ内ブラウザやシークレットタブではインストール不可）</li>
+            <li>GitHub Pages更新直後は反映まで<strong>1〜2分</strong>かかることがあります。ページを下へ引っ張って再読み込み（またはキャッシュ削除後に再アクセス）してください</li>
+            <li>リポジトリに <code>icon-192.png</code>・<code>icon-512.png</code>・<code>manifest.json</code>・<code>sw.js</code> が同じ階層（ルート）にアップロードされているか確認</li>
+          </ol>
+        </div>
+        <div class="install-step-box">
+          <strong>同じWi-FiのPCから試す場合</strong>
+          <ol>
+            <li>PCで <code>python server.py</code> を起動し、表示された <code>http://192.168.x.x:8000</code> をAndroidのChromeで開く</li>
+            <li>ローカルHTTP接続のため「ホーム画面に追加」からご利用ください</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="planner.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

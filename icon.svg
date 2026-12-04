@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <!-- Sparkles -->
+  <circle cx="116" cy="128" r="10" fill="#fde68a" opacity="0.9"/>
+  <circle cx="396" cy="112" r="8" fill="#f9a8d4" opacity="0.85"/>
+  <circle cx="418" cy="210" r="6" fill="#93c5fd" opacity="0.8"/>
+  <circle cx="96" cy="240" r="6" fill="#c4b5fd" opacity="0.8"/>
+  <!-- Stylized Castle -->
+  <g fill="url(#gold)">
+    <!-- Base -->
+    <rect x="136" y="316" width="240" height="92" rx="10"/>
+    <!-- Left Tower -->
+    <rect x="148" y="220" width="52" height="106" rx="6"/>
+    <polygon points="142,222 174,154 206,222"/>
+    <!-- Right Tower -->
+    <rect x="312" y="220" width="52" height="106" rx="6"/>
+    <polygon points="306,222 338,154 370,222"/>
+    <!-- Center Spire -->
+    <rect x="214" y="176" width="84" height="150" rx="8"/>
+    <polygon points="204,178 256,82 308,178"/>
+  </g>
+  <!-- Arch Gate -->
+  <path d="M226 408 V356 A30 30 0 0 1 286 356 V408 Z" fill="#1e1b4b"/>
+</svg>
