@@ -263,11 +263,43 @@
         <div class="setting-group">
           <div class="setting-label">パレード・ショー（場所取り込み）</div>
           <div id="paradesList" class="parade-list"></div>
+          <div id="officialLinksBox" class="official-links-bar"></div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label">＋ カスタム予定を追加（季節ショー・予約等）</div>
+          <div class="custom-event-form">
+            <input id="customTitleInput" type="text" placeholder="例: 季節パレード / PS予約レストラン" maxlength="40" />
+            <div class="custom-event-grid">
+              <select id="customTypeSelect" aria-label="予定の種類">
+                <option value="parade">🎆 パレード・ショー</option>
+                <option value="meal">🍽️ 食事・レストラン予約</option>
+                <option value="ride">🎢 アトラクション・グリ</option>
+              </select>
+              <select id="customAreaSelect" aria-label="エリア"></select>
+            </div>
+            <div class="custom-event-grid">
+              <input id="customTimeInput" type="time" value="15:00" aria-label="開始時刻" />
+              <select id="customDurationSelect" aria-label="所要時間">
+                <option value="15">15分</option>
+                <option value="30" selected>30分</option>
+                <option value="45">45分</option>
+                <option value="60">60分</option>
+              </select>
+            </div>
+            <button id="btnAddCustomEvent" class="mini-btn primary" type="button">＋ 予定をルートに追加</button>
+          </div>
+          <div id="customEventsList" class="custom-events-list"></div>
         </div>
 
         <div class="setting-group">
           <div class="setting-label">
             <span>絶対乗りたいアトラクション</span>
+            <span id="mustRideCountBadge" class="kpi-sub">0件選択</span>
+          </div>
+          <div class="filter-row">
+            <select id="rideFilterAreaSelect" aria-label="エリアで絞り込み"></select>
+            <input id="rideSearchInput" type="search" placeholder="名前で検索..." aria-label="アトラクション検索" />
           </div>
           <div id="mustRideChips" class="chip-pool"></div>
         </div>
@@ -301,9 +333,10 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">🛰️ 航空写真＆パーク動線マップ</h2>
-            <div class="kpi-sub">拡大縮小・ピンタップで現在地とルート確認</div>
+            <div class="kpi-sub">ピン名表示・現在地GPS・Googleマップ徒歩ナビ対応</div>
           </div>
           <div class="map-hdr-actions">
+            <button id="btnGpsTrack" class="mini-btn" type="button" title="GPSで現在地を取得してマップとルートに反映">📍 現在地</button>
             <button id="btnMapFit" class="mini-btn" type="button" title="ルート全体を表示">🎯 全体</button>
             <button id="btnMapExpand" class="mini-btn primary" type="button" title="マップを全画面拡大">⛶ 拡大</button>
           </div>
@@ -313,19 +346,37 @@
             <div id="mapModeBar" class="map-mode-bar" role="group" aria-label="地図表示切り替え">
               <button class="map-mode-btn active" type="button" data-map-mode="satellite">🛰️ 航空写真</button>
               <button class="map-mode-btn" type="button" data-map-mode="gsi">🇯🇵 国土地理院</button>
+              <button class="map-mode-btn" type="button" data-map-mode="carto">☀️ クリア地図</button>
               <button class="map-mode-btn" type="button" data-map-mode="osm">🗺️ 詳細地図</button>
               <button class="map-mode-btn" type="button" data-map-mode="svg">✨ ガイド図</button>
             </div>
-            <label class="map-overlay-toggle">
-              <input id="mapOverlayToggle" type="checkbox" checked />
-              <span>道・施設名を重ね表示</span>
-            </label>
+            <div class="map-controls-row">
+              <label class="map-overlay-toggle">
+                <input id="mapOverlayToggle" type="checkbox" checked />
+                <span>道・施設名</span>
+              </label>
+              <input id="mapOverlayOpacity" class="map-opacity-slider" type="range" min="0" max="80" step="5" value="38" title="重ね表示の濃さ" aria-label="道と施設名の濃さ" />
+              <label class="map-overlay-toggle">
+                <input id="mapLabelsToggle" type="checkbox" checked />
+                <span>ピン名表示</span>
+              </label>
+              <button id="btnOpenGoogleMapsRoute" class="mini-btn" type="button" title="Googleマップで全ルートの徒歩案内を開く">🧭 Googleマップ全ルート</button>
+            </div>
           </div>
+
+          <div id="gpsStatusBanner" class="gps-status-banner" style="display:none;"></div>
 
           <div id="mapWrap" class="map-wrap">
             <div id="aerialMapCanvas" class="aerial-map-canvas" aria-label="航空写真パークマップ"></div>
             <svg id="parkMapSvg" class="map-svg" viewBox="0 0 100 100" role="img" aria-label="パーク動線ガイド図" style="display:none;"></svg>
             <div id="mapTooltip" class="map-tooltip"></div>
+          </div>
+
+          <div id="mapStepBar" class="map-step-bar">
+            <button id="btnStepPrev" class="mini-btn" type="button">◀ 前</button>
+            <span id="mapStepLabel" class="map-step-label">スポットを選択して拡大確認</span>
+            <button id="btnStepNext" class="mini-btn" type="button">次 ▶</button>
+            <a id="btnStepGmaps" class="mini-btn primary" href="#" target="_blank" rel="noopener" style="text-decoration:none; display:none;">📍 徒歩ナビ</a>
           </div>
 
           <div id="mapStopChips" class="map-stop-chips" aria-label="スポットへジャンプ"></div>
@@ -354,6 +405,9 @@
           <span id="liveBoardMeta" class="kpi-sub">待機中</span>
         </div>
         <div class="panel-body">
+          <div class="board-search-row">
+            <input id="liveBoardSearchInput" type="search" placeholder="🔍 アトラクション名・エリアで絞り込み..." aria-label="待ち時間モニター検索" />
+          </div>
           <div id="liveBoardList" class="live-board-list"></div>
         </div>
       </section>

@@ -76,6 +76,7 @@
     }
 
     const liveState = {};
+    const matchedRideObjects = new Set();
     let weightedRatioSum = 0;
     let weightSum = 0;
     let matchedCount = 0;
@@ -91,6 +92,7 @@
         const hit = keywords.some((kw) => kw && rName.includes(kw));
         if (hit) {
           matched = ride;
+          matchedRideObjects.add(ride);
           break;
         }
       }
@@ -125,12 +127,22 @@
       estimatedCrowdRate = Math.max(15, Math.min(98, Math.round(50 * Math.pow(avgRatio, 0.85))));
     }
 
+    const extraLiveRides = apiPayload.rides
+      .filter((r) => !matchedRideObjects.has(r))
+      .map((r) => ({
+        name: r.name,
+        waitTime: Math.max(0, Math.round(r.waitTime || 0)),
+        isOpen: Boolean(r.isOpen),
+        status: r.status || (r.isOpen ? "OPERATING" : "CLOSED")
+      }));
+
     return {
       liveState,
       estimatedCrowdRate,
       openCount: apiPayload.openCount || 0,
       matchedCount,
-      shows: apiPayload.shows || []
+      shows: apiPayload.shows || [],
+      extraLiveRides
     };
   }
 
@@ -340,7 +352,7 @@
 
     const activeParades = park.parades.filter((p) => selectedParadeIds.has(p.id));
 
-    // Step 1: Fixed anchors for selected parades / shows
+    // Step 1: Fixed anchors for selected parades / shows & user custom events
     const anchors = [];
     const sortedParades = activeParades.slice().sort((a, b) => a.startMin - b.startMin);
 
@@ -383,6 +395,43 @@
       });
     }
 
+    const customEvents = Array.isArray(options.customEvents) ? options.customEvents : [];
+    for (const ce of customEvents) {
+      if (!ce || completedIds.has(ce.id)) continue;
+      const ceStart = Number(ce.startMin);
+      const ceDur = Math.max(10, Number(ce.durationMin || 30));
+      const ceEnd = ceStart + ceDur;
+      if (ceEnd <= effectiveStart + 5 || ceStart >= endMin - 5) continue;
+
+      const areaObj = DisneyApp.getArea(parkId, ce.areaId) || park.areas[0];
+      const clampedStart = Math.max(effectiveStart, ceStart);
+      const clampedEnd = Math.min(endMin, ceEnd);
+      if (clampedEnd - clampedStart < 10) continue;
+
+      const itemType = ce.type === "meal" || ce.type === "ride" ? ce.type : "parade";
+      const anchorObj = {
+        id: ce.id,
+        type: itemType,
+        title: ce.title,
+        areaId: areaObj.id,
+        x: areaObj.x,
+        y: areaObj.y,
+        lat: areaObj.lat,
+        lng: areaObj.lng,
+        startMin: clampedStart,
+        endMin: clampedEnd,
+        waitMin: 0,
+        durationMin: clampedEnd - clampedStart,
+        isCustom: true,
+        reason: "ユーザー追加のカスタム予定"
+      };
+      if (itemType === "parade") {
+        anchorObj.showStartMin = clampedStart;
+      }
+      anchors.push(anchorObj);
+    }
+    anchors.sort((a, b) => a.startMin - b.startMin);
+
     // Step 2: Smart off-peak meals
     const mealItems = [];
     const mealConfigs = [
@@ -405,7 +454,7 @@
         endMin,
         crowdRate,
         mc.pref,
-        park.entrance.areaId
+        options.startAreaId || park.entrance.areaId
       );
       if (slot) {
         mealItems.push(slot);
@@ -417,7 +466,7 @@
     // Step 3: Fill gaps between anchors with greedy + lookahead ride optimization
     const timeline = [];
     let currentTime = effectiveStart;
-    let currentAreaId = park.entrance.areaId;
+    let currentAreaId = options.startAreaId || park.entrance.areaId;
     const visitedRideIds = new Set(completedIds);
 
     let dpaRemaining = useDPA ? 2 : 0;

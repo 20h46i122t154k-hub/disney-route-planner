@@ -22,6 +22,7 @@
       preferredDinnerId: "auto",
       selectedParadeIds: ["tdl_harmony", "tdl_electrical"],
       mustRideIds: ["tdl_beauty", "tdl_pooh"],
+      customEvents: [],
       completedIds: []
     },
     tds: {
@@ -39,6 +40,7 @@
       preferredDinnerId: "auto",
       selectedParadeIds: ["tds_harbor_greeting", "tds_believe"],
       mustRideIds: ["tds_frozen", "tds_soaring"],
+      customEvents: [],
       completedIds: []
     }
   };
@@ -70,16 +72,24 @@
     lastUpdatedText: "",
     estimatedCrowdRate: null,
     liveStateByPark: { tdl: {}, tds: {} },
+    extraLiveRidesByPark: { tdl: [], tds: [] },
     countdownSec: 60,
     refreshIntervalSec: 60,
     currentPlan: null,
     lastDiffMessages: [],
     tpEntityIds: null,
-    mapMode: "satellite", // "satellite" | "gsi" | "osm" | "svg"
+    mapMode: "satellite", // "satellite" | "gsi" | "carto" | "osm" | "svg"
     mapShowOverlay: true,
+    mapOverlayOpacity: 0.38,
+    mapShowLabels: true,
     mapExpanded: false,
+    activeMapStepIdx: 0,
+    gpsWatchId: null,
+    userLocation: null,
+    userAreaId: null,
     leafletMap: null,
     leafletLayerGroup: null,
+    leafletGpsLayer: null,
     leafletBaseLayer: null,
     leafletOverlayLayer: null,
     leafletMarkersByIdx: {}
@@ -126,6 +136,14 @@
 
   function el(id) {
     return document.getElementById(id);
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   function showToast(msg) {
@@ -243,11 +261,82 @@
       paradesEl.appendChild(card);
     }
 
-    // Render must-ride chips
+    // Official TDR Links
+    const officialBox = el("officialLinksBox");
+    if (officialBox && park.officialUrls) {
+      officialBox.innerHTML = `
+        <a class="official-link-pill" href="${park.officialUrls.shows}" target="_blank" rel="noopener">🔗 公式ショー・パレード時刻 ↗</a>
+        <a class="official-link-pill" href="${park.officialUrls.attractions}" target="_blank" rel="noopener">🔗 公式アトラクション一覧 ↗</a>
+      `;
+    }
+
+    // Populate custom event area & ride filter area selects
+    const customAreaSel = el("customAreaSelect");
+    const filterAreaSel = el("rideFilterAreaSelect");
+    if (customAreaSel) {
+      customAreaSel.innerHTML = park.areas
+        .map((a) => `<option value="${a.id}">${a.short}</option>`)
+        .join("");
+    }
+    if (filterAreaSel) {
+      const prevArea = filterAreaSel.value || "all";
+      filterAreaSel.innerHTML =
+        '<option value="all">全エリア (' + park.attractions.length + ")</option>" +
+        park.areas.map((a) => `<option value="${a.id}">${a.short}</option>`).join("");
+      filterAreaSel.value = park.areas.some((a) => a.id === prevArea) ? prevArea : "all";
+    }
+
+    renderCustomEventsList();
+    renderMustRideChips();
+  }
+
+  function renderCustomEventsList() {
+    const listEl = el("customEventsList");
+    if (!listEl) return;
+    const prefs = getPrefs();
+    const items = Array.isArray(prefs.customEvents) ? prefs.customEvents : [];
+    listEl.innerHTML = "";
+    for (const ce of items) {
+      const area = DisneyApp.getArea(state.parkId, ce.areaId);
+      const icon = ce.type === "meal" ? "🍽️" : ce.type === "ride" ? "🎢" : "🎆";
+      const row = document.createElement("div");
+      row.className = "custom-event-row";
+      row.innerHTML = `
+        <span>${icon} <strong>${escapeHtml(ce.title)}</strong>（${Planner.formatTime(ce.startMin)}〜・${ce.durationMin}分 / ${area ? area.short : ""}）</span>
+        <button class="mini-btn" type="button" data-del-custom="${ce.id}">削除</button>
+      `;
+      listEl.appendChild(row);
+    }
+  }
+
+  function renderMustRideChips() {
+    const park = getPark();
+    const prefs = getPrefs();
     const chipsEl = el("mustRideChips");
-    chipsEl.innerHTML = "";
+    const countBadge = el("mustRideCountBadge");
+    if (!chipsEl) return;
+
+    const areaFilter = el("rideFilterAreaSelect") ? el("rideFilterAreaSelect").value : "all";
+    const query = el("rideSearchInput") ? el("rideSearchInput").value.trim().toLowerCase() : "";
     const mustSet = new Set(prefs.mustRideIds || []);
-    for (const attr of park.attractions) {
+
+    if (countBadge) {
+      countBadge.textContent = `${mustSet.size}件選択 / 全${park.attractions.length}件`;
+    }
+
+    chipsEl.innerHTML = "";
+    const filtered = park.attractions.filter((attr) => {
+      if (areaFilter !== "all" && attr.areaId !== areaFilter) return false;
+      if (query && !attr.name.toLowerCase().includes(query)) return false;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      chipsEl.innerHTML = '<span class="kpi-sub">該当するアトラクションがありません</span>';
+      return;
+    }
+
+    for (const attr of filtered) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ride-chip" + (mustSet.has(attr.id) ? " selected" : "");
@@ -288,7 +377,9 @@
       preferredLunchId: prefs.preferredLunchId,
       preferredDinnerId: prefs.preferredDinnerId,
       mustRideIds: prefs.mustRideIds,
+      customEvents: prefs.customEvents || [],
       completedIds: prefs.completedIds,
+      startAreaId: state.userAreaId || null,
       liveState: state.liveStateByPark[state.parkId] || {}
     });
 
@@ -440,7 +531,194 @@
 
     state.leafletMap = map;
     state.leafletLayerGroup = global.L.layerGroup().addTo(map);
+    state.leafletGpsLayer = global.L.layerGroup().addTo(map);
     applyMapTileLayer();
+  }
+
+  function haversineMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+  }
+
+  function findNearestParkArea(parkId, lat, lng) {
+    const park = DisneyApp.PARKS[parkId];
+    if (!park || !park.mapCenter) return null;
+    const distToPark = haversineMeters(lat, lng, park.mapCenter.lat, park.mapCenter.lng);
+    if (distToPark > 1500) return null;
+    let best = null;
+    let bestDist = Infinity;
+    for (const a of park.areas) {
+      if (typeof a.lat !== "number") continue;
+      const d = haversineMeters(lat, lng, a.lat, a.lng);
+      if (d < bestDist) {
+        bestDist = d;
+        best = a;
+      }
+    }
+    return best ? { area: best, distMeters: bestDist } : null;
+  }
+
+  function buildGmapsWalkingUrl(destLat, destLng) {
+    let url = `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=walking`;
+    if (state.userLocation) {
+      url += `&origin=${state.userLocation.lat},${state.userLocation.lng}`;
+    }
+    return url;
+  }
+
+  function openFullGoogleMapsRoute() {
+    const plan = state.currentPlan;
+    const park = getPark();
+    const stops = (plan && plan.timeline ? plan.timeline : []).filter(
+      (i) => typeof i.lat === "number" && typeof i.lng === "number"
+    );
+    if (!stops.length) {
+      showToast("ルート上のスポットがありません");
+      return;
+    }
+
+    const origin = state.userLocation
+      ? `${state.userLocation.lat},${state.userLocation.lng}`
+      : `${park.entrance.lat},${park.entrance.lng}`;
+    const selectedStops = stops.slice(0, 9);
+    const last = selectedStops[selectedStops.length - 1];
+    const waypoints = selectedStops
+      .slice(0, -1)
+      .map((s) => `${s.lat},${s.lng}`)
+      .join("|");
+
+    let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${last.lat},${last.lng}&travelmode=walking`;
+    if (waypoints) {
+      url += `&waypoints=${encodeURIComponent(waypoints)}`;
+    }
+    global.open(url, "_blank", "noopener");
+  }
+
+  function renderGpsLayer() {
+    const layer = state.leafletGpsLayer;
+    if (!layer || typeof global.L === "undefined") return;
+    layer.clearLayers();
+    if (!state.userLocation) return;
+
+    const { lat, lng, accuracy } = state.userLocation;
+    if (accuracy && accuracy < 300) {
+      global.L.circle([lat, lng], {
+        radius: accuracy,
+        color: "#2563eb",
+        weight: 1,
+        fillColor: "#3b82f6",
+        fillOpacity: 0.14
+      }).addTo(layer);
+    }
+    const gpsIcon = global.L.divIcon({
+      className: "",
+      html: '<div class="gps-pulse-dot"></div>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8]
+    });
+    global.L.marker([lat, lng], { icon: gpsIcon })
+      .bindPopup(`<strong>📍 あなたの現在地</strong><br/>精度: 約${Math.round(accuracy || 0)}m`)
+      .addTo(layer);
+  }
+
+  function updateGpsBanner() {
+    const banner = el("gpsStatusBanner");
+    const btn = el("btnGpsTrack");
+    if (btn) {
+      btn.classList.toggle("gps-active", state.gpsWatchId !== null);
+      btn.textContent = state.gpsWatchId !== null ? "📍 追跡中" : "📍 現在地";
+    }
+    if (!banner) return;
+    if (!state.userLocation) {
+      banner.style.display = "none";
+      return;
+    }
+    const park = getPark();
+    const acc = Math.round(state.userLocation.accuracy || 0);
+    if (state.userAreaId) {
+      const area = DisneyApp.getArea(state.parkId, state.userAreaId);
+      banner.textContent = `📍 パーク内を検出：${area ? area.name : park.shortName} 付近（精度約${acc}m）— 現在地からルート最適化中`;
+    } else {
+      const dKm = (
+        haversineMeters(
+          state.userLocation.lat,
+          state.userLocation.lng,
+          park.mapCenter.lat,
+          park.mapCenter.lng
+        ) / 1000
+      ).toFixed(1);
+      banner.textContent = `📍 現在地取得済み（${park.shortName}から約${dKm}km・精度約${acc}m）`;
+    }
+    banner.style.display = "block";
+  }
+
+  function toggleGpsTracking() {
+    if (state.gpsWatchId !== null) {
+      navigator.geolocation.clearWatch(state.gpsWatchId);
+      state.gpsWatchId = null;
+      state.userLocation = null;
+      state.userAreaId = null;
+      renderGpsLayer();
+      updateGpsBanner();
+      renderPlanAndVisuals(false);
+      showToast("現在地GPS追跡を停止しました");
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      showToast("お使いのブラウザはGPS位置情報に対応していません");
+      return;
+    }
+
+    showToast("GPS現在地を取得しています...");
+    state.gpsWatchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const accuracy = pos.coords.accuracy;
+        const firstFix = !state.userLocation;
+        state.userLocation = { lat, lng, accuracy };
+
+        const nearest = findNearestParkArea(state.parkId, lat, lng);
+        const prevArea = state.userAreaId;
+        state.userAreaId = nearest ? nearest.area.id : null;
+
+        updateGpsBanner();
+        renderGpsLayer();
+
+        if (firstFix && state.leafletMap) {
+          if (nearest) {
+            state.leafletMap.flyTo([lat, lng], 17, { duration: 0.7 });
+          } else {
+            showToast("パーク外のためマップ上で現在地を記録しました");
+          }
+        }
+        if (prevArea !== state.userAreaId) {
+          renderPlanAndVisuals(true);
+        } else if (firstFix && state.currentPlan) {
+          renderMap(state.currentPlan);
+        }
+      },
+      (err) => {
+        if (state.gpsWatchId !== null) {
+          navigator.geolocation.clearWatch(state.gpsWatchId);
+          state.gpsWatchId = null;
+        }
+        updateGpsBanner();
+        if (err && err.code === 1) {
+          showToast("位置情報の許可が拒否されました（ブラウザ設定をご確認ください）");
+        } else {
+          showToast("現在地を取得できませんでした");
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
+    );
   }
 
   function applyMapTileLayer() {
@@ -464,6 +742,15 @@
           attribution: '&copy; <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>'
         }
       ).addTo(map);
+    } else if (state.mapMode === "carto") {
+      state.leafletBaseLayer = global.L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+        {
+          subdomains: "abcd",
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap &copy; CARTO"
+        }
+      ).addTo(map);
     } else if (state.mapMode === "osm") {
       state.leafletBaseLayer = global.L.tileLayer(
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -483,12 +770,12 @@
       ).addTo(map);
     }
 
-    if ((state.mapMode === "satellite" || state.mapMode === "gsi") && state.mapShowOverlay) {
+    if ((state.mapMode === "satellite" || state.mapMode === "gsi") && state.mapShowOverlay && state.mapOverlayOpacity > 0) {
       state.leafletOverlayLayer = global.L.tileLayer(
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         {
           maxZoom: 19,
-          opacity: 0.38,
+          opacity: state.mapOverlayOpacity,
           attribution: "&copy; OpenStreetMap"
         }
       ).addTo(map);
@@ -527,6 +814,56 @@
     }
   }
 
+  function updateMapStepBar(plan) {
+    const labelEl = el("mapStepLabel");
+    const gmapsBtn = el("btnStepGmaps");
+    const items = plan && plan.timeline ? plan.timeline : [];
+    if (!labelEl) return;
+
+    if (!items.length) {
+      labelEl.textContent = "表示できるスポットがありません";
+      if (gmapsBtn) gmapsBtn.style.display = "none";
+      return;
+    }
+    const idx = Math.max(0, Math.min(items.length - 1, state.activeMapStepIdx));
+    state.activeMapStepIdx = idx;
+    const item = items[idx];
+    labelEl.textContent = `${idx + 1}/${items.length}: ${Planner.formatTime(item.startMin)} ${item.title}`;
+    if (gmapsBtn) {
+      if (typeof item.lat === "number" && typeof item.lng === "number") {
+        gmapsBtn.href = buildGmapsWalkingUrl(item.lat, item.lng);
+        gmapsBtn.style.display = "inline-flex";
+      } else {
+        gmapsBtn.style.display = "none";
+      }
+    }
+  }
+
+  function focusMapStep(idx) {
+    const plan = state.currentPlan;
+    const items = plan && plan.timeline ? plan.timeline : [];
+    if (!items.length) return;
+    const clamped = (idx + items.length) % items.length;
+    state.activeMapStepIdx = clamped;
+    const item = items[clamped];
+    updateMapStepBar(plan);
+
+    if (state.mapMode !== "svg" && state.leafletMap && typeof item.lat === "number") {
+      state.leafletMap.flyTo([item.lat, item.lng], 18, { duration: 0.65 });
+      const marker = state.leafletMarkersByIdx[clamped];
+      if (marker) {
+        setTimeout(() => marker.openPopup(), 350);
+      }
+    } else {
+      const tooltip = el("mapTooltip");
+      if (tooltip) {
+        const waitText = item.type === "parade" ? `場所取り${item.waitMin}分` : `待ち${item.waitMin}分`;
+        tooltip.textContent = `${clamped + 1}. ${Planner.formatTime(item.startMin)} ${item.title}（${waitText}）`;
+        tooltip.style.display = "block";
+      }
+    }
+  }
+
   function renderMapStopChips(plan, isLeaflet) {
     const chipsEl = el("mapStopChips");
     if (!chipsEl) return;
@@ -540,20 +877,7 @@
       const icon = item.type === "meal" ? "🍽️" : item.type === "parade" ? "🎆" : "🎢";
       btn.textContent = `${idx + 1}. ${icon} ${item.title}`;
       btn.addEventListener("click", () => {
-        if (isLeaflet && state.leafletMap && typeof item.lat === "number") {
-          state.leafletMap.flyTo([item.lat, item.lng], 18, { duration: 0.65 });
-          const marker = state.leafletMarkersByIdx[idx];
-          if (marker) {
-            setTimeout(() => marker.openPopup(), 350);
-          }
-        } else {
-          const tooltip = el("mapTooltip");
-          if (tooltip) {
-            const waitText = item.type === "parade" ? `場所取り${item.waitMin}分` : `待ち${item.waitMin}分`;
-            tooltip.textContent = `${idx + 1}. ${Planner.formatTime(item.startMin)} ${item.title}（${waitText}）`;
-            tooltip.style.display = "block";
-          }
-        }
+        focusMapStep(idx);
       });
       chipsEl.appendChild(btn);
     });
@@ -570,6 +894,19 @@
 
     const park = getPark();
     const routeCoords = [];
+
+    // High-contrast area labels on aerial photo
+    if (state.mapShowLabels) {
+      for (const area of park.areas) {
+        if (typeof area.lat !== "number") continue;
+        const areaIcon = global.L.divIcon({
+          className: "",
+          html: `<div class="map-area-label">${area.short}</div>`,
+          iconSize: [0, 0]
+        });
+        global.L.marker([area.lat, area.lng], { icon: areaIcon, interactive: false }).addTo(group);
+      }
+    }
 
     if (park.entrance && typeof park.entrance.lat === "number") {
       routeCoords.push([park.entrance.lat, park.entrance.lng]);
@@ -621,25 +958,44 @@
         });
         const area = DisneyApp.getArea(state.parkId, item.areaId);
         const waitText = item.type === "parade" ? `場所取り目安 ${item.waitMin}分` : `待ち目安 ${item.waitMin}分`;
-        const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lng}`;
+        const gmapsUrl = buildGmapsWalkingUrl(item.lat, item.lng);
+        let distLine = "";
+        if (state.userLocation) {
+          const dMeters = haversineMeters(state.userLocation.lat, state.userLocation.lng, item.lat, item.lng);
+          const walkMinGps = Math.max(1, Math.round(dMeters / 70));
+          distLine = `<br/><span>🚶 現在地から約${dMeters}m（徒歩約${walkMinGps}分）</span>`;
+        }
         const popupHtml = `
           <div>
-            <strong>${idx + 1}. ${item.title}</strong><br/>
+            <strong>${idx + 1}. ${escapeHtml(item.title)}</strong><br/>
             <span>🕒 ${Planner.formatTime(item.startMin)} - ${Planner.formatTime(item.endMin)}</span><br/>
-            <span>📍 ${area ? area.name : ""}｜${waitText}</span><br/>
-            <span style="color:#475569;">💡 ${item.reason || item.tip || ""}</span><br/>
-            <a class="leaflet-popup-gmaps" href="${gmapsUrl}" target="_blank" rel="noopener">📍 Googleマップで経路を見る ↗</a>
+            <span>📍 ${area ? area.name : ""}｜${waitText}</span>${distLine}<br/>
+            <span style="color:#475569;">💡 ${escapeHtml(item.reason || item.tip || "")}</span><br/>
+            <a class="leaflet-popup-gmaps" href="${gmapsUrl}" target="_blank" rel="noopener">🧭 Googleマップで徒歩経路 ↗</a>
           </div>
         `;
         const marker = global.L.marker([item.lat, item.lng], { icon: pinIcon })
           .bindPopup(popupHtml)
           .addTo(group);
+
+        if (state.mapShowLabels) {
+          const shortTitle = item.title.length > 11 ? item.title.slice(0, 10) + "…" : item.title;
+          marker.bindTooltip(`${idx + 1}. ${shortTitle}`, {
+            permanent: true,
+            direction: "right",
+            offset: [10, 0],
+            className: "map-pin-tooltip"
+          });
+        }
+
         state.leafletMarkersByIdx[idx] = marker;
       });
     }
 
+    renderGpsLayer();
     fitAerialBounds(plan);
     renderMapStopChips(plan, true);
+    updateMapStepBar(plan);
   }
 
   function renderMap(plan) {
@@ -647,12 +1003,15 @@
     const svgEl = el("parkMapSvg");
     const tooltip = el("mapTooltip");
     const overlayToggle = el("mapOverlayToggle");
+    const opacitySlider = el("mapOverlayOpacity");
+    const labelsToggle = el("mapLabelsToggle");
     const hasLeaflet = typeof global.L !== "undefined";
     const useSvg = !hasLeaflet || state.mapMode === "svg";
 
-    if (overlayToggle) {
-      overlayToggle.disabled = useSvg || state.mapMode === "osm";
-    }
+    const hideOverlayCtrls = useSvg || state.mapMode === "osm" || state.mapMode === "carto";
+    if (overlayToggle) overlayToggle.disabled = hideOverlayCtrls;
+    if (opacitySlider) opacitySlider.disabled = hideOverlayCtrls || !state.mapShowOverlay;
+    if (labelsToggle) labelsToggle.disabled = useSvg;
 
     const modeBar = el("mapModeBar");
     if (modeBar) {
@@ -674,6 +1033,7 @@
     if (svgEl) svgEl.style.display = "block";
     renderSvgMap(plan);
     renderMapStopChips(plan, false);
+    updateMapStepBar(plan);
   }
 
   function renderSvgMap(plan) {
@@ -1013,11 +1373,20 @@
       return (b.waitVal || 0) - (a.waitVal || 0);
     });
 
+    const query = el("liveBoardSearchInput") ? el("liveBoardSearchInput").value.trim().toLowerCase() : "";
+    const filteredRows = rows.filter((row) => {
+      if (!query) return true;
+      const area = DisneyApp.getArea(state.parkId, row.attr.areaId);
+      const areaName = area ? area.name.toLowerCase() + " " + area.short.toLowerCase() : "";
+      return row.attr.name.toLowerCase().includes(query) || areaName.includes(query);
+    });
+
     metaEl.textContent =
       (state.liveMode === "live" ? "ライブ実況" : "スマート予測/Sim") +
+      `｜${park.attractions.length}機種` +
       (downCount > 0 ? `｜休止 ${downCount}件` : "");
 
-    for (const row of rows) {
+    for (const row of filteredRows) {
       const div = document.createElement("div");
       div.className = "live-ride-row" + (row.isDown ? " is-down" : "");
       const area = DisneyApp.getArea(state.parkId, row.attr.areaId);
@@ -1043,6 +1412,28 @@
           <span class="wait-pill ${waitClass}">${waitLabel}</span>
           <button class="mini-btn" type="button" data-board-must="${row.attr.id}" title="乗りたいリスト切替">${isMust ? "★" : "☆"}</button>
           <button class="mini-btn" type="button" data-board-down="${row.attr.id}" title="一時休止をテスト切替">${row.isDown ? "再開" : "休止"}</button>
+        </div>
+      `;
+      listEl.appendChild(div);
+    }
+
+    // Extra unlisted rides automatically captured from Live API
+    const extras = (state.extraLiveRidesByPark[state.parkId] || []).filter((ex) =>
+      !query || ex.name.toLowerCase().includes(query)
+    );
+    for (const ex of extras) {
+      const div = document.createElement("div");
+      const isExDown = !ex.isOpen;
+      div.className = "live-ride-row" + (isExDown ? " is-down" : "");
+      const waitClass = isExDown ? "down" : ex.waitTime >= 60 ? "high" : "";
+      const waitLabel = isExDown ? "休止/案内終了" : `${ex.waitTime}分`;
+      div.innerHTML = `
+        <div>
+          <div class="live-ride-name">${escapeHtml(ex.name)}</div>
+          <div class="live-ride-sub"><span class="badge badge-api-extra">🆕 API自動取得</span></div>
+        </div>
+        <div class="live-ride-right">
+          <span class="wait-pill ${waitClass}">${waitLabel}</span>
         </div>
       `;
       listEl.appendChild(div);
@@ -1227,6 +1618,7 @@
         state.liveMode = "live";
         state.liveSource = payload.source || "Live API";
         state.liveStateByPark[parkId] = matched.liveState;
+        state.extraLiveRidesByPark[parkId] = matched.extraLiveRides || [];
         state.estimatedCrowdRate = matched.estimatedCrowdRate;
         state.refreshIntervalSec = 60;
       } else {
@@ -1234,6 +1626,7 @@
         state.liveMode = "sim";
         state.liveSource = "閉園時間のためシミュレート";
         stepSimulationForPark(parkId, false);
+        state.extraLiveRidesByPark[parkId] = [];
         state.estimatedCrowdRate = null;
         state.refreshIntervalSec = 15;
       }
@@ -1476,6 +1869,58 @@
       toggleMustRide(chip.getAttribute("data-ride-id"));
     });
 
+    if (el("rideFilterAreaSelect")) {
+      el("rideFilterAreaSelect").addEventListener("change", renderMustRideChips);
+    }
+    if (el("rideSearchInput")) {
+      el("rideSearchInput").addEventListener("input", renderMustRideChips);
+    }
+    if (el("liveBoardSearchInput")) {
+      el("liveBoardSearchInput").addEventListener("input", renderLiveBoard);
+    }
+
+    if (el("btnAddCustomEvent")) {
+      el("btnAddCustomEvent").addEventListener("click", () => {
+        const title = el("customTitleInput").value.trim();
+        if (!title) {
+          showToast("予定の名前を入力してください");
+          return;
+        }
+        const timeStr = el("customTimeInput").value || "15:00";
+        const parts = timeStr.split(":");
+        const startMin = Number(parts[0]) * 60 + Number(parts[1] || 0);
+        const prefs = getPrefs();
+        prefs.customEvents = Array.isArray(prefs.customEvents) ? prefs.customEvents : [];
+        prefs.customEvents.push({
+          id: "custom_" + Date.now(),
+          title,
+          type: el("customTypeSelect").value || "parade",
+          areaId: el("customAreaSelect").value || getPark().areas[0].id,
+          startMin,
+          durationMin: Number(el("customDurationSelect").value || 30)
+        });
+        el("customTitleInput").value = "";
+        saveState();
+        renderCustomEventsList();
+        renderPlanAndVisuals(true);
+        showToast(`「${title}」をルートに追加しました`);
+      });
+    }
+
+    if (el("customEventsList")) {
+      el("customEventsList").addEventListener("click", (e) => {
+        const delBtn = e.target.closest("button[data-del-custom]");
+        if (!delBtn) return;
+        const id = delBtn.getAttribute("data-del-custom");
+        const prefs = getPrefs();
+        prefs.customEvents = (prefs.customEvents || []).filter((c) => c.id !== id);
+        saveState();
+        renderCustomEventsList();
+        renderPlanAndVisuals(true);
+        showToast("カスタム予定を削除しました");
+      });
+    }
+
     el("timelineContainer").addEventListener("change", (e) => {
       const cb = e.target.closest("input[data-complete-id]");
       if (!cb) return;
@@ -1515,7 +1960,42 @@
       mapOverlay.addEventListener("change", (e) => {
         state.mapShowOverlay = Boolean(e.target.checked);
         applyMapTileLayer();
+        renderMap(state.currentPlan);
       });
+    }
+
+    const mapOpacity = el("mapOverlayOpacity");
+    if (mapOpacity) {
+      mapOpacity.addEventListener("input", (e) => {
+        state.mapOverlayOpacity = Number(e.target.value) / 100;
+        if (state.leafletOverlayLayer) {
+          state.leafletOverlayLayer.setOpacity(state.mapOverlayOpacity);
+        }
+      });
+    }
+
+    const mapLabels = el("mapLabelsToggle");
+    if (mapLabels) {
+      mapLabels.addEventListener("change", (e) => {
+        state.mapShowLabels = Boolean(e.target.checked);
+        renderMap(state.currentPlan);
+      });
+    }
+
+    if (el("btnGpsTrack")) {
+      el("btnGpsTrack").addEventListener("click", toggleGpsTracking);
+    }
+
+    if (el("btnOpenGoogleMapsRoute")) {
+      el("btnOpenGoogleMapsRoute").addEventListener("click", openFullGoogleMapsRoute);
+    }
+
+    if (el("btnStepPrev")) {
+      el("btnStepPrev").addEventListener("click", () => focusMapStep(state.activeMapStepIdx - 1));
+    }
+
+    if (el("btnStepNext")) {
+      el("btnStepNext").addEventListener("click", () => focusMapStep(state.activeMapStepIdx + 1));
     }
 
     const btnMapFit = el("btnMapFit");

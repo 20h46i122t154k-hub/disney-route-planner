@@ -1,4 +1,4 @@
-const CACHE_NAME = "disney-route-planner-v4";
+const CACHE_NAME = "disney-route-planner-v6";
 const APP_SHELL = [
   "./index.html",
   "./styles.css",
